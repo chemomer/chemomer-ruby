@@ -1,3 +1,4 @@
+---
 name: Release
 
 on:
@@ -7,46 +8,203 @@ on:
         description: "Version to release (must match lib/chemomer/version.rb)"
         required: true
         type: string
+      draft:
+        description: "Create as draft release"
+        required: false
+        type: boolean
+        default: false
+
+# ONE release at a time — fixed group so duplicate dispatches serialize
+# (a second publish would race the first into a half-published gem).
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+# Trusted publishing (OIDC): the publisher registered on RubyGems.org
+# is repository chemomer/chemomer-ruby + workflow release.yml, with
+# no environment — so this job must not claim one.
+permissions:
+  contents: write
+  id-token: write
+
+env:
+  ENGINE_REF: v1.1.18
 
 jobs:
-  release:
-    runs-on: ubuntu-latest
-    # Trusted publishing (OIDC): the publisher registered on RubyGems.org
-    # is repository chemomer/chemomer-ruby + workflow release.yml, with
-    # no environment — so this job must not claim one.
-    permissions:
-      contents: read
-      id-token: write
+  verify:
+    name: Verify version
+    runs-on: ubuntu-22.04
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+      sha: ${{ steps.check.outputs.sha }}
     steps:
       - uses: actions/checkout@v7
         with:
           ref: main
-          # Credentials are needed by rake release's git stage (the
-          # tag push); they live only for this job's lifetime.
-          persist-credentials: true
-      - name: Verify version matches input
+      - id: check
         run: |
           actual=$(ruby -e 'require "./lib/chemomer/version"; print Chemomer::VERSION')
           if [ "$actual" != "${{ inputs.version }}" ]; then
             echo "Version mismatch: input=${{ inputs.version }}, lib/chemomer/version.rb=$actual"
             exit 1
           fi
+          echo "version=$actual" >> "$GITHUB_OUTPUT"
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           echo "Releasing $actual"
+
+  build:
+    name: Platform gem (${{ matrix.platform }})
+    needs: verify
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: x86_64-linux
+            os: ubuntu-22.04
+            lib: libchemomer.so
+            bundled: libchemomer.so
+          - platform: aarch64-linux
+            os: ubuntu-22.04-arm
+            lib: libchemomer.so
+            bundled: libchemomer.so
+          - platform: arm64-darwin
+            os: macos-15
+            lib: libchemomer.dylib
+            bundled: libchemomer.dylib
+          - platform: x86_64-darwin
+            os: macos-15-intel
+            lib: libchemomer.dylib
+            bundled: libchemomer.dylib
+          - platform: x64-mingw-ucrt
+            os: windows-2025
+            lib: chemomer.dll
+            bundled: libchemomer.dll
+          - platform: aarch64-mingw-ucrt
+            os: windows-11-arm
+            lib: chemomer.dll
+            bundled: libchemomer.dll
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.verify.outputs.sha }}
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Build the chemomer cdylib at ${{ env.ENGINE_REF }}
+        shell: bash
+        run: |
+          git clone --depth 1 --branch "$ENGINE_REF" https://github.com/chemomer/chemomer engine
+          cargo build --release --manifest-path engine/Cargo.toml
+
       - uses: ruby/setup-ruby@v1
         with:
           ruby-version: "3.4"
-          bundler-cache: true
-      # CI never pushes to git (read-only contents). `rake release`
-      # attempts `git push origin main` after publishing unless the
-      # version tag already exists locally — bundler then prints
-      # "Tag vX has already been created" and skips its git stage
-      # entirely. Pre-create the tag so the gem push is the only
-      # remote operation; tags on the remote remain the maintainer's.
-      - name: Pre-create the release tag (skips rake's git stage)
-        run: git tag "v${{ inputs.version }}"
-      # Builds and pushes using the GitHub OIDC identity — no API keys.
-      - uses: rubygems/release-gem@v1
-      - name: Summary
+
+      - name: Build the platform gem
+        shell: bash
+        env:
+          CHEMOMER_GEM_PLATFORM: ${{ matrix.platform }}
         run: |
-          echo "Released chemomer ${{ inputs.version }} to RubyGems"
-          echo "https://rubygems.org/gems/chemomer"
+          mkdir -p lib/chemomer/native pkg
+          cp "engine/target/release/${{ matrix.lib }}" "lib/chemomer/native/${{ matrix.bundled }}"
+          gem build chemomer.gemspec
+          mv chemomer-*.gem pkg/
+          gemfile=$(ls pkg/chemomer-*.gem)
+          ruby -rrubygems/package -e \
+            'ok = Gem::Package.new(ARGV[0]).spec.files.include?(ARGV[1]); abort "gem does not carry #{ARGV[1]}" unless ok' \
+            "$gemfile" "lib/chemomer/native/${{ matrix.bundled }}"
+
+      - name: Smoke the installed platform gem
+        shell: bash
+        run: |
+          gem install pkg/chemomer-*.gem --no-document
+          ruby .github/scripts/test_installed_gem.rb
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: platform-gem-${{ matrix.platform }}
+          path: pkg/*.gem
+          if-no-files-found: error
+
+  source:
+    name: Source gem
+    needs: verify
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.verify.outputs.sha }}
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.4"
+
+      - name: Build the source gem
+        run: |
+          gem build chemomer.gemspec
+          mkdir -p pkg
+          mv chemomer-*.gem pkg/
+          ruby -rrubygems/package -e \
+            'native = Gem::Package.new(ARGV[0]).spec.files.grep(%r{lib/chemomer/native/}); abort "source gem must not bundle a cdylib: #{native.inspect}" unless native.empty?' \
+            "$(ls pkg/chemomer-*.gem)"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: platform-gem-any
+          path: pkg/*.gem
+          if-no-files-found: error
+
+  release:
+    name: Release
+    needs: [verify, build, source]
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.verify.outputs.sha }}
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: platform-gem-*
+          merge-multiple: true
+          path: pkg/
+
+      - name: List built gems
+        run: ls -la pkg/
+
+      - name: Configure RubyGems credentials for Trusted Publishing
+        uses: rubygems/configure-rubygems-credentials@main
+
+      - name: Push gems
+        working-directory: pkg
+        run: |
+          set +e
+          final_exit=0
+          for i in *.gem; do
+            if [ -f "$i" ]; then
+              echo "Pushing $i..."
+              gem push "$i" 2>&1 | tee push.out
+              gemerr=${PIPESTATUS[0]}
+              echo "gem push exit code: $gemerr"
+              if [ "$gemerr" -ne 0 ]; then
+                if ! grep -q "Repushing of gem" push.out; then
+                  echo "::error::Failed to push $i (exit code: $gemerr)"
+                  final_exit=$gemerr
+                else
+                  echo "Gem already pushed, continuing..."
+                fi
+              fi
+            fi
+          done
+          exit $final_exit
+
+      - name: Create GitHub release
+        uses: ncipollo/release-action@v1
+        with:
+          tag: v${{ needs.verify.outputs.version }}
+          name: v${{ needs.verify.outputs.version }}
+          artifacts: pkg/*.gem
+          generateReleaseNotes: true
+          draft: ${{ inputs.draft == true || inputs.draft == 'true' }}
+          allowUpdates: true
+          skipIfReleaseExists: true
+          omitBodyDuringUpdate: true
+          omitNameDuringUpdate: true

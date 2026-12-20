@@ -20,11 +20,25 @@ Gem::Specification.new do |spec|
   spec.metadata["source_code_uri"] = "https://github.com/chemomer/chemomer-ruby"
   spec.metadata["rubygems_mfa_required"] = "true"
 
-  spec.files = Dir.chdir(File.expand_path(__dir__)) do
+  files = Dir.chdir(File.expand_path(__dir__)) do
     `git ls-files -z`.split("\x0").reject do |f|
       f.match(%r{^(test|spec|features)/})
     end
   end
+
+  # The precompiled platform gems: CHEMOMER_GEM_PLATFORM names the
+  # Gem::Platform ("x86_64-linux", "arm64-darwin", "x64-mingw-ucrt",
+  # ...) and the build places the engine cdylib at lib/chemomer/native/
+  # — the gem then carries it (the loader's first candidate). The
+  # source ruby-platform gem carries no cdylib.
+  platform_name = ENV.fetch("CHEMOMER_GEM_PLATFORM", "").strip
+  unless platform_name.empty?
+    spec.platform = Gem::Platform.new(platform_name)
+    files += Dir.chdir(File.expand_path(__dir__)) do
+      Dir["lib/chemomer/native/*"]
+    end
+  end
+  spec.files = files
   spec.require_paths = ["lib"]
 
   spec.add_dependency "ffi"

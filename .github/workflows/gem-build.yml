@@ -1,0 +1,124 @@
+---
+name: Build gems
+
+# Builds one precompiled platform gem per supported platform — the gem
+# is the FFI binding, so the platform gem bundles the engine cdylib
+# built from chemomer at ENGINE_REF (the shared contract), and the
+# source (ruby-platform) gem stays cdylib-free. Every platform gem is
+# smoked on the runner that built it with CHEMOMER_LIB unset, so the
+# bundled load path is what is proven.
+
+on:
+  workflow_call:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'chemomer.gemspec'
+      - 'lib/**'
+      - '.github/scripts/**'
+      - '.github/workflows/gem-build.yml'
+  push:
+    branches: [main, master]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  ENGINE_REF: v1.1.18
+
+jobs:
+  build:
+    name: Platform gem (${{ matrix.platform }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: x86_64-linux
+            os: ubuntu-22.04
+            lib: libchemomer.so
+            bundled: libchemomer.so
+          - platform: aarch64-linux
+            os: ubuntu-22.04-arm
+            lib: libchemomer.so
+            bundled: libchemomer.so
+          - platform: arm64-darwin
+            os: macos-15
+            lib: libchemomer.dylib
+            bundled: libchemomer.dylib
+          - platform: x86_64-darwin
+            os: macos-15-intel
+            lib: libchemomer.dylib
+            bundled: libchemomer.dylib
+          - platform: x64-mingw-ucrt
+            os: windows-2025
+            lib: chemomer.dll
+            bundled: libchemomer.dll
+          - platform: aarch64-mingw-ucrt
+            os: windows-11-arm
+            lib: chemomer.dll
+            bundled: libchemomer.dll
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Build the chemomer cdylib at ${{ env.ENGINE_REF }}
+        shell: bash
+        run: |
+          git clone --depth 1 --branch "$ENGINE_REF" https://github.com/chemomer/chemomer engine
+          cargo build --release --manifest-path engine/Cargo.toml
+
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.4"
+
+      - name: Build the platform gem
+        shell: bash
+        env:
+          CHEMOMER_GEM_PLATFORM: ${{ matrix.platform }}
+        run: |
+          mkdir -p lib/chemomer/native pkg
+          cp "engine/target/release/${{ matrix.lib }}" "lib/chemomer/native/${{ matrix.bundled }}"
+          gem build chemomer.gemspec
+          mv chemomer-*.gem pkg/
+          gemfile=$(ls pkg/chemomer-*.gem)
+          ruby -rrubygems/package -e \
+            'ok = Gem::Package.new(ARGV[0]).spec.files.include?(ARGV[1]); abort "gem does not carry #{ARGV[1]}" unless ok' \
+            "$gemfile" "lib/chemomer/native/${{ matrix.bundled }}"
+
+      - name: Smoke the installed platform gem
+        shell: bash
+        run: |
+          gem install pkg/chemomer-*.gem --no-document
+          ruby .github/scripts/test_installed_gem.rb
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: platform-gem-${{ matrix.platform }}
+          path: pkg/*.gem
+          if-no-files-found: error
+
+  source:
+    name: Source gem
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.4"
+
+      - name: Build the source gem
+        run: |
+          gem build chemomer.gemspec
+          mkdir -p pkg
+          mv chemomer-*.gem pkg/
+          ruby -rrubygems/package -e \
+            'native = Gem::Package.new(ARGV[0]).spec.files.grep(%r{lib/chemomer/native/}); abort "source gem must not bundle a cdylib: #{native.inspect}" unless native.empty?' \
+            "$(ls pkg/chemomer-*.gem)"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: platform-gem-any
+          path: pkg/*.gem
+          if-no-files-found: error

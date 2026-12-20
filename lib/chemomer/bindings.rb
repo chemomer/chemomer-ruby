@@ -67,7 +67,7 @@ module Chemomer
       Module.new do
         extend FFI::Library
 
-        ffi_lib(*names)
+        ffi_lib(names)
         attach_function :chemomer_from_molfile, %i[string], :pointer
         attach_function :chemomer_inchikey, %i[string], :pointer
         attach_function :chemomer_string_free, %i[pointer], :void
@@ -89,7 +89,7 @@ module Chemomer
       Module.new do
         extend FFI::Library
 
-        ffi_lib(*names)
+        ffi_lib(names)
         attach_function :chemomer_aux_from_molfile, %i[string], :pointer
         # The call path needs the companions too — they exist in every
         # engine ABI version, so attaching them here is version-safe;
@@ -116,7 +116,7 @@ module Chemomer
       Module.new do
         extend FFI::Library
 
-        ffi_lib(*names)
+        ffi_lib(names)
         attach_function :chemomer_rinchi_from_rxn, %i[string], :pointer
         attach_function :chemomer_rinchi_aux_from_rxn, %i[string], :pointer
         attach_function :chemomer_rinchi_short_key_from_rxn, %i[string], :pointer
@@ -160,7 +160,7 @@ module Chemomer
       Module.new do
         extend FFI::Library
 
-        ffi_lib(*names)
+        ffi_lib(names)
         attach_function :chemomer_rinchi_record_from_rxn2, %i[string uint32], :pointer
         attach_function :chemomer_from_smiles, %i[string], :pointer
         attach_function :chemomer_string_free, %i[pointer], :void
