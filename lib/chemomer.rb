@@ -32,13 +32,34 @@ module Chemomer
     windows: %w[chemomer.dll libchemomer.dll]
   }.freeze
 
+  # The bundled-library filename per platform (the precompiled
+  # platform gems carry the engine at lib/chemomer/native/).
+  BUNDLED_LIB_EXT = { darwin: "dylib", linux: "so", windows: "dll" }.freeze
+  private_constant :BUNDLED_LIB_EXT
+
   module_function
 
-  # The library candidates to attach: CHEMOMER_LIB when set, else
-  # this platform's default sonames.
+  # The gem-bundled cdylib — the precompiled platform gems carry the
+  # engine at lib/chemomer/native/, built from the engine at the pinned
+  # ref, so `gem install chemomer` needs no Rust toolchain. nil on the
+  # source (ruby-platform) gem.
+  def bundled_lib
+    path = File.expand_path(
+      "chemomer/native/libchemomer.#{BUNDLED_LIB_EXT.fetch(platform)}", __dir__
+    )
+    File.file?(path) ? path : nil
+  end
+
+  # The library candidates to attach: CHEMOMER_LIB when set, else the
+  # gem-bundled cdylib when present, then this platform's default
+  # sonames.
   def lib
     env = ENV.fetch("CHEMOMER_LIB", nil)
-    env ? [env] : DEFAULT_LIB_NAMES.fetch(platform)
+    return [env] if env
+
+    default = DEFAULT_LIB_NAMES.fetch(platform)
+    bundled = bundled_lib
+    bundled ? [bundled, *default] : default
   end
 
   # molfile → [InChI identifier, InChIKey].

@@ -1,5 +1,6 @@
 /.bundle/
 /Gemfile.lock
+/lib/chemomer/native/
 /pkg/
 /spec/reports/
 /tmp/
