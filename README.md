@@ -9,27 +9,40 @@ require "chemomer"
 
 inchi, inchikey = Chemomer.from_molfile(molfile_text)
 aux = Chemomer.aux_from_molfile(molfile_text)
-Chemomer.ffi_version # => 1
+Chemomer.ffi_version # => 2
+```
+
+```bash
+gem install chemomer
 ```
 
 A thin wrapper by design: the engine (the byte-exact InChI port, gated
 by the shared oracle corpus
 [inchi-tests](https://github.com/chemomer/inchi-tests)) lives in the
 chemomer repo; this gem owns only the FFI signatures and the packaging
-— no engine code is vendored. The cdylib is a runtime artifact: build
-it once and point the gem at it.
+— no engine code is vendored.
+
+## Precompiled platform gems
+
+`gem install chemomer` needs no Rust toolchain: the platform gems
+(x86_64-linux, aarch64-linux, arm64-darwin, x86_64-darwin,
+x64-mingw-ucrt, aarch64-mingw-ucrt) bundle the engine cdylib at
+`lib/chemomer/native/libchemomer.{so,dylib,dll}`, built from the
+engine at the pinned ref. The source (`ruby`) gem carries no cdylib.
 
 ## The library
 
 The gem resolves the cdylib in this order:
 
-1. `CHEMOMER_LIB` — the path to the built cdylib.
-2. The platform default sonames (`libchemomer.dylib` on macOS,
-   `libchemomer.so` on Linux), resolved through the loader's search
-   path — install the dylib on `LD_LIBRARY_PATH` /
-   `DYLD_LIBRARY_PATH` or into a standard lib dir for zero-config use.
+1. `CHEMOMER_LIB` — the path to a built cdylib.
+2. The gem-bundled cdylib (`lib/chemomer/native/`, platform gems).
+3. The platform default sonames (`libchemomer.dylib` on macOS,
+   `libchemomer.so` on Linux, `chemomer.dll` on Windows), resolved
+   through the loader's search path — install the dylib on
+   `LD_LIBRARY_PATH` / `DYLD_LIBRARY_PATH` or into a standard lib dir.
 
-Build the cdylib from an engine checkout:
+Without a platform gem (e.g. the source gem), build the cdylib from an
+engine checkout:
 
 ```bash
 cargo build --release   # in the chemomer repo
@@ -43,18 +56,16 @@ carry the remedy.
 ## Versioning
 
 Runtime packages track the engine: `{engine semver}.{runtime version}`
-(the same scheme as chemomer-py). This gem is `0.1.0.1` — engine
-`0.1.0`, runtime `1`. An engine bump resets the counter (`0.2.0.1`);
-a runtime-only fix increments it (`0.1.0.2`).
+(the same scheme as chemomer-py). This gem is `1.1.18.1` — engine
+`1.1.18`, runtime `1`. An engine bump resets the counter (`1.1.19.0`);
+a runtime-only fix increments it (`1.1.18.2`).
 
 ## AuxInfo
 
-`aux_from_molfile` needs the `chemomer_aux_from_molfile` C export,
-which the engine's 0.1.0 ABI does not ship yet (the Python binding
-reaches AuxInfo through the Rust API directly). The gem attaches the
-symbol on first use: once an engine cdylib exports it, the method
-works with no gem change; against a 0.1.0 cdylib it raises
-`Chemomer::Error` saying exactly that.
+`aux_from_molfile` needs the `chemomer_aux_from_molfile` C export — the
+gem attaches the symbol on first use, so against an engine cdylib
+without the export it raises `Chemomer::Error` saying exactly that.
+Engine 1.1.18 ships the export.
 
 ## Test
 
@@ -70,9 +81,12 @@ cdylib and runs the full suite on ubuntu + macos.
 ## Publishing
 
 `release.yml` is dispatch-only: a version input (verified against
-`lib/chemomer/version.rb`), the pre-created-tag trick, then
-`rubygems/release-gem@v1` — trusted publishing (OIDC), no stored
-credentials, no environment.
+`lib/chemomer/version.rb`), then the build matrix — one precompiled
+platform gem per platform (the engine cdylib built from the pinned
+`ENGINE_REF`, the gem installed and smoked with `CHEMOMER_LIB` unset)
+plus the source gem — a trusted-publishing push of every gem (OIDC
+via `rubygems/configure-rubygems-credentials`, no stored credentials,
+no environment) and a GitHub release carrying them.
 
 The first publish of the gem name needs the RubyGems trusted publisher
 registered first — gem `chemomer`, owner `chemomer`, repository
