@@ -183,5 +183,19 @@ RSpec.describe Chemomer do
         end
       end
     end
+
+    # Ractor support: the FFI binding is built on the main Ractor and
+    # shared (deep-frozen); a worker Ractor derives identities through it.
+    describe "Ractor support", if: defined?(Ractor) do
+      def ractor_result(ractor)
+        ractor.respond_to?(:value) ? ractor.value : ractor.take
+      end
+
+      it "derives the water identity in a worker Ractor" do
+        described_class.from_molfile(WATER) # warm on the main Ractor
+        r = Ractor.new(WATER) { |m| Chemomer.from_molfile(m) }
+        expect(ractor_result(r)).to eq(["InChI=1S/H2O/h1H2", "XLYOFNOQVPJJNP-UHFFFAOYSA-N"])
+      end
+    end
   end
 end

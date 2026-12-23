@@ -10,7 +10,7 @@ env:
   # never floating. Bump these lines deliberately with each engine
   # ride (the tag carries what changed).
   ENGINE_REF: v1.1.18
-  CORPUS_REF: v0.3.41
+  CORPUS_REF: v0.3.77
 
 jobs:
   rspec:
@@ -18,7 +18,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest]
-        ruby: ["3.3", "3.4"]
+        ruby: ["3.3", "3.4", "4.0"]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
