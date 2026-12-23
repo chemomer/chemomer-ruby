@@ -21,6 +21,7 @@ module Chemomer
   autoload :VERSION, "chemomer/version"
   autoload :Bindings, "chemomer/bindings"
   autoload :Error, "chemomer/error"
+  autoload :Global, "chemomer/global"
   autoload :Rinchi, "chemomer/rinchi"
 
   # Fallback sonames tried in order when CHEMOMER_LIB is unset; the

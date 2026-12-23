@@ -34,6 +34,45 @@ RSpec.describe Chemomer do
       .to raise_error(Chemomer::Error, /not readable/)
   end
 
+  # The Ractor boundary: global read-only content is published from
+  # the main Ractor and read everywhere; a worker never writes. Each
+  # example publishes under its own key — a publication is permanent
+  # for the process.
+  describe "Global content" do
+    it "deep-freezes a table so Ractors may read it" do
+      table = Chemomer::Global.freeze(nested: { "H" => [1] })
+      expect(table).to be_frozen
+      expect(table[:nested]).to be_frozen
+      expect(table[:nested]["H"]).to be_frozen
+    end
+
+    it "publishes from the main Ractor and reads back" do
+      key = [:spec, "publish"]
+      expect(Chemomer::Global[key]).to be_nil
+      published = Chemomer::Global.publish(key, { darwin: %w[libchemomer.dylib] })
+      expect(published).to eq({ darwin: %w[libchemomer.dylib] })
+      expect(Chemomer::Global[key]).to be_frozen.and eq(published)
+    end
+
+    it "reads a published value from a worker Ractor and refuses a worker write", if: defined?(Ractor) do
+      Chemomer::Global.publish([:spec, "worker-read"], { water: "H2O" })
+      Chemomer::Error # loaded on the main Ractor before the worker raises it
+      r = Ractor.new do
+        read = Chemomer::Global[[:spec, "worker-read"]]
+        write = begin
+          Chemomer::Global.publish([:spec, "worker-write"], 1)
+          "published"
+        rescue Chemomer::Error => e
+          e.message
+        end
+        [read, write]
+      end
+      read, write = r.respond_to?(:value) ? r.value : r.take
+      expect(read).to eq({ water: "H2O" })
+      expect(write).to match(/main Ractor/)
+    end
+  end
+
   # The real-library check mirrors the native_engine spec of
   # asciichem-ruby: set CHEMOMER_LIB to the built cdylib (cargo build
   # --release in the chemomer checkout) to run it. CI does exactly
@@ -184,8 +223,9 @@ RSpec.describe Chemomer do
       end
     end
 
-    # Ractor support: the FFI binding is built on the main Ractor and
-    # shared (deep-frozen); a worker Ractor derives identities through it.
+    # Ractor support: the FFI binding is global read-only content —
+    # built on the main Ractor, published through Global — and a
+    # worker Ractor derives identities through it.
     describe "Ractor support", if: defined?(Ractor) do
       def ractor_result(ractor)
         ractor.respond_to?(:value) ? ractor.value : ractor.take
