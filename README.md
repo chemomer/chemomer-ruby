@@ -81,9 +81,9 @@ inchi, inchikey = worker.value              # Ruby 3.3: worker.take
 ## Versioning
 
 Runtime packages track the engine: `{engine semver}.{runtime version}`
-(the same scheme as chemomer-py). This gem is `1.1.18.1` — engine
-`1.1.18`, runtime `1`. An engine bump resets the counter (`1.1.19.0`);
-a runtime-only fix increments it (`1.1.18.2`).
+(the same scheme as chemomer-py). This gem is `1.1.18.2` — engine
+`1.1.18`, runtime `2`. An engine bump resets the counter (`1.1.19.0`);
+a runtime-only change increments it (`1.1.18.3`).
 
 ## AuxInfo
 
