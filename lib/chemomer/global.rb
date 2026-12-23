@@ -23,7 +23,7 @@ module Chemomer
     # freeze is not enough: every object in the graph must be
     # shareable.
     def freeze(value)
-      defined?(Ractor) ? Ractor.make_shareable(value) : value.freeze
+      Ractor.make_shareable(value)
     end
 
     # Publishes +value+ under +key+ for every Ractor; returns the
@@ -45,7 +45,7 @@ module Chemomer
 
     # True on the main Ractor — the only one allowed to publish.
     def main?
-      !defined?(Ractor) || Ractor.current == Ractor.main
+      Ractor.current == Ractor.main
     end
 
     def store
