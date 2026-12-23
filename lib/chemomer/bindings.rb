@@ -26,36 +26,27 @@ module Chemomer
   module Bindings
     module_function
 
-    # The FFI binding modules are built on the main Ractor and shared
-    # (deep-frozen) — attached functions are callable from worker
-    # Ractors. The cache is copy-on-write and shareable so a worker can
-    # read it.
+    # The FFI binding modules are global read-only content: attached
+    # functions are stateless C entry points (the error slot is
+    # thread-local), so one deep-frozen module serves every Ractor.
+    # Built on the main Ractor and published through Global per
+    # candidate list; a worker that arrives before any main-Ractor
+    # call gets the warm-up instruction instead of building one.
     def binding(kind, names)
       key = [kind, *names]
-      cache = @binding_cache
-      hit = cache && cache[key]
+      hit = Global[key]
       return hit if hit
 
-      unless main_ractor?
+      unless Global.main?
         raise Error,
               "chemomer: the FFI binding must be initialised on the main Ractor first " \
               "(call a Chemomer entry point once before spawning Ractors)"
       end
-      klass = share(yield)
-      @binding_cache = share((cache || {}).merge(key => klass))
-      klass
-    end
-
-    def main_ractor?
-      !defined?(Ractor) || Ractor.current == Ractor.main
-    end
-
-    def share(value)
-      defined?(Ractor) ? Ractor.make_shareable(value) : value.freeze
+      Global.publish(key, yield)
     end
 
     # The main surface: attaches eagerly (every symbol is part of the
-    # documented ABI) and caches per candidate list.
+    # documented ABI) and publishes per candidate list.
     def for(*names)
       binding(:main, names) { attach(names) }
     end

@@ -53,6 +53,31 @@ Errors surface as `Chemomer::Error` — engine failures carry the C
 ABI's thread-local `chemomer_last_error` message, resolution failures
 carry the remedy.
 
+## Ractors
+
+Worker Ractors derive identities through the gem (`Ractor` on Ruby
+3.3+). The Ractor boundary follows one rule: **global read-only
+content is shared; context is not.**
+
+- **Global** (`Chemomer::Global`) — the FFI binding modules. They are
+  built once on the main Ractor and published explicitly
+  (`Global.publish`), which is safe because an attached function is a
+  stateless C entry point and the error slot is thread-local. A
+  worker reads the published module (`Global[name]`) and never
+  writes: publishing from a worker raises `Chemomer::Error`.
+- **Context** — anything per-call or per-Ractor stays local to the
+  Ractor that built it; nothing in this gem needs to cross the
+  boundary beyond the bindings.
+
+Call one entry point on the main Ractor before spawning workers — the
+first call publishes the bindings:
+
+```ruby
+Chemomer.from_molfile(molfile)              # main Ractor: publishes
+worker = Ractor.new(molfile) { |m| Chemomer.from_molfile(m) }
+inchi, inchikey = worker.value              # Ruby 3.3: worker.take
+```
+
 ## Versioning
 
 Runtime packages track the engine: `{engine semver}.{runtime version}`
