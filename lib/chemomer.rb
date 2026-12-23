@@ -27,15 +27,20 @@ module Chemomer
   # OS loader resolves them from its search path (LD_LIBRARY_PATH /
   # DYLD_LIBRARY_PATH, /usr/local/lib, ...).
   DEFAULT_LIB_NAMES = {
-    darwin: %w[libchemomer.dylib chemomer.dylib],
-    linux: %w[libchemomer.so chemomer.so],
-    windows: %w[chemomer.dll libchemomer.dll]
+    darwin: %w[libchemomer.dylib chemomer.dylib].freeze,
+    linux: %w[libchemomer.so chemomer.so].freeze,
+    windows: %w[chemomer.dll libchemomer.dll].freeze
   }.freeze
 
   # The bundled-library filename per platform (the precompiled
   # platform gems carry the engine at lib/chemomer/native/).
   BUNDLED_LIB_EXT = { darwin: "dylib", linux: "so", windows: "dll" }.freeze
   private_constant :BUNDLED_LIB_EXT
+
+  # RbConfig::CONFIG is not shareable, so the host OS is captured at
+  # load time as a frozen String that worker Ractors may read.
+  HOST_OS = RbConfig::CONFIG["host_os"].freeze
+  private_constant :HOST_OS
 
   module_function
 
@@ -170,13 +175,13 @@ module Chemomer
   private_class_method :call
 
   def platform
-    case RbConfig::CONFIG["host_os"]
+    case HOST_OS
     when /darwin/ then :darwin
     when /linux/ then :linux
     when /mswin|mingw|cygwin/ then :windows
     else
       raise Error,
-            "chemomer: no default soname for #{RbConfig::CONFIG['host_os']} — " \
+            "chemomer: no default soname for #{HOST_OS} — " \
             "set CHEMOMER_LIB to the built cdylib"
     end
   end

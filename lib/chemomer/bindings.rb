@@ -26,10 +26,38 @@ module Chemomer
   module Bindings
     module_function
 
+    # The FFI binding modules are built on the main Ractor and shared
+    # (deep-frozen) — attached functions are callable from worker
+    # Ractors. The cache is copy-on-write and shareable so a worker can
+    # read it.
+    def binding(kind, names)
+      key = [kind, *names]
+      cache = @binding_cache
+      hit = cache && cache[key]
+      return hit if hit
+
+      unless main_ractor?
+        raise Error,
+              "chemomer: the FFI binding must be initialised on the main Ractor first " \
+              "(call a Chemomer entry point once before spawning Ractors)"
+      end
+      klass = share(yield)
+      @binding_cache = share((cache || {}).merge(key => klass))
+      klass
+    end
+
+    def main_ractor?
+      !defined?(Ractor) || Ractor.current == Ractor.main
+    end
+
+    def share(value)
+      defined?(Ractor) ? Ractor.make_shareable(value) : value.freeze
+    end
+
     # The main surface: attaches eagerly (every symbol is part of the
     # documented ABI) and caches per candidate list.
     def for(*names)
-      bindings[names] ||= attach(names)
+      binding(:main, names) { attach(names) }
     end
 
     # AuxInfo: the 0.1.0 ABI does not export chemomer_aux_from_molfile
@@ -39,7 +67,7 @@ module Chemomer
     # export; against a dylib without it, a clear Chemomer::Error
     # explains the gap.
     def aux(*names)
-      aux_bindings[names] ||= attach_aux(names)
+      binding(:aux, names) { attach_aux(names) }
     end
 
     # The reaction-identity surface: attached on first use, same
@@ -47,19 +75,7 @@ module Chemomer
     # ships the exports; against a dylib without them, a clear
     # Chemomer::Error explains the gap.
     def rinchi(*names)
-      rinchi_bindings[names] ||= attach_rinchi(names)
-    end
-
-    def bindings
-      @bindings ||= {}
-    end
-
-    def aux_bindings
-      @aux_bindings ||= {}
-    end
-
-    def rinchi_bindings
-      @rinchi_bindings ||= {}
+      binding(:rinchi, names) { attach_rinchi(names) }
     end
 
     def attach(names)
@@ -148,11 +164,7 @@ module Chemomer
     # record with the force-equilibrium option bit, and the SMILES
     # reader. Attached on first use — a v1 cdylib keeps the v1 path.
     def record(*names)
-      record_bindings[names] ||= attach_record(names)
-    end
-
-    def record_bindings
-      @record_bindings ||= {}
+      binding(:record, names) { attach_record(names) }
     end
 
     def attach_record(names)
