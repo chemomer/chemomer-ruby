@@ -231,10 +231,36 @@ RSpec.describe Chemomer do
         ractor.respond_to?(:value) ? ractor.value : ractor.take
       end
 
+      # One main-Ractor call per binding publishes it through Global;
+      # the workers then read the published modules.
+      def water_rxn
+        (["$RXN", "water-is-water", "  chemomer", "", "  1  1", "$MOL", WATER.chomp, "$MOL", WATER.chomp].join("\n") + "\n").freeze
+      end
+
       it "derives the water identity in a worker Ractor" do
-        described_class.from_molfile(WATER) # warm on the main Ractor
+        described_class.from_molfile(WATER)
         r = Ractor.new(WATER) { |m| Chemomer.from_molfile(m) }
         expect(ractor_result(r)).to eq(["InChI=1S/H2O/h1H2", "XLYOFNOQVPJJNP-UHFFFAOYSA-N"])
+      end
+
+      it "derives AuxInfo and the SMILES identity in a worker Ractor" do
+        described_class.aux_from_molfile(WATER)
+        described_class.from_smiles("O")
+        r = Ractor.new(WATER) { |m| [Chemomer.aux_from_molfile(m), Chemomer.from_smiles("O")] }
+        expect(ractor_result(r)).to eq([described_class.aux_from_molfile(WATER), described_class.from_smiles("O")])
+      end
+
+      it "derives the RInChI lines and the decode table in a worker Ractor" do
+        rxn = water_rxn
+        described_class.rinchi_from_rxn(rxn)
+        r = Ractor.new(rxn) { |text| Chemomer.rinchi_from_rxn(text) }
+        expect(ractor_result(r)).to eq(described_class.rinchi_from_rxn(rxn))
+
+        lines = described_class.rinchi_from_rxn(rxn)
+        decoded = Ractor.new([lines[0], lines[1]].freeze) do |pair|
+          Chemomer.rinchi_decode(pair[0], pair[1])
+        end
+        expect(ractor_result(decoded)).to eq(described_class.rinchi_decode(lines[0], lines[1]))
       end
     end
   end
