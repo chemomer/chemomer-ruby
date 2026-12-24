@@ -25,10 +25,13 @@ chemomer repo; this gem owns only the FFI signatures and the packaging
 ## Precompiled platform gems
 
 `gem install chemomer` needs no Rust toolchain: the platform gems
-(x86_64-linux, aarch64-linux, arm64-darwin, x86_64-darwin,
+(x86_64-linux-gnu, aarch64-linux-gnu, arm64-darwin, x86_64-darwin,
 x64-mingw-ucrt, aarch64-mingw-ucrt) bundle the engine cdylib at
 `lib/chemomer/native/libchemomer.{so,dylib,dll}`, built from the
-engine at the pinned ref. The source (`ruby`) gem carries no cdylib.
+engine at the pinned ref. The Linux gems are glibc builds tagged
+`-linux-gnu` (not the generic `-linux`), so a musl host does not
+resolve them and falls back to the source (`ruby`) gem — which
+carries no cdylib.
 
 ## The library
 
