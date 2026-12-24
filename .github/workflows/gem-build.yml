@@ -35,11 +35,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - platform: x86_64-linux
+          # glibc builds are tagged -linux-gnu: a generic x86_64-linux
+          # gem also matches musl hosts (rubygems platform matching) and
+          # would fail to load there, so musl falls back to the source gem.
+          - platform: x86_64-linux-gnu
             os: ubuntu-22.04
             lib: libchemomer.so
             bundled: libchemomer.so
-          - platform: aarch64-linux
+          - platform: aarch64-linux-gnu
             os: ubuntu-22.04-arm
             lib: libchemomer.so
             bundled: libchemomer.so
