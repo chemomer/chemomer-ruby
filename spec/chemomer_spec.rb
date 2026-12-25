@@ -231,8 +231,10 @@ RSpec.describe Chemomer do
         ractor.respond_to?(:value) ? ractor.value : ractor.take
       end
 
-      # One main-Ractor call per binding publishes it through Global;
-      # the workers then read the published modules.
+      # One main-Ractor call per entry point publishes its binding
+      # through Global and loads the Ruby modules behind it (Ruby 3.3
+      # forbids autoload in a worker); the workers then read the
+      # published modules.
       def water_rxn
         (["$RXN", "water-is-water", "  chemomer", "", "  1  1", "$MOL", WATER.chomp, "$MOL", WATER.chomp].join("\n") + "\n").freeze
       end
@@ -252,15 +254,15 @@ RSpec.describe Chemomer do
 
       it "derives the RInChI lines and the decode table in a worker Ractor" do
         rxn = water_rxn
-        described_class.rinchi_from_rxn(rxn)
-        r = Ractor.new(rxn) { |text| Chemomer.rinchi_from_rxn(text) }
-        expect(ractor_result(r)).to eq(described_class.rinchi_from_rxn(rxn))
-
         lines = described_class.rinchi_from_rxn(rxn)
+        decoded_on_main = described_class.rinchi_decode(lines[0], lines[1])
+        r = Ractor.new(rxn) { |text| Chemomer.rinchi_from_rxn(text) }
+        expect(ractor_result(r)).to eq(lines)
+
         decoded = Ractor.new([lines[0], lines[1]].freeze) do |pair|
           Chemomer.rinchi_decode(pair[0], pair[1])
         end
-        expect(ractor_result(decoded)).to eq(described_class.rinchi_decode(lines[0], lines[1]))
+        expect(ractor_result(decoded)).to eq(decoded_on_main)
       end
     end
   end

@@ -72,11 +72,14 @@ content is shared; context is not.**
   Ractor that built it; nothing in this gem needs to cross the
   boundary beyond the bindings.
 
-Call one entry point on the main Ractor before spawning workers — the
-first call publishes the bindings:
+Call each entry point a worker will use on the main Ractor first — the
+first call publishes that surface's binding and loads the Ruby modules
+behind it (Ruby 3.3 forbids autoload in a worker, so a worker must
+never be the first to reach an entry point):
 
 ```ruby
 Chemomer.from_molfile(molfile)              # main Ractor: publishes
+Chemomer.rinchi_decode(rinchi, rauxinfo)    # main Ractor: publishes + loads Rinchi
 worker = Ractor.new(molfile) { |m| Chemomer.from_molfile(m) }
 inchi, inchikey = worker.value              # Ruby 3.3: worker.take
 ```
