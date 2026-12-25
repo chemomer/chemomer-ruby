@@ -107,7 +107,10 @@ CHEMOMER_LIB=$PWD/../chemomer/target/release/libchemomer.dylib bundle exec rspec
 
 Specs that need the cdylib gate on `CHEMOMER_LIB` and skip cleanly
 without it; the rest run everywhere. CI builds the engine's main
-cdylib and runs the full suite on ubuntu + macos.
+cdylib and runs the full suite on ubuntu + macos, on every supported
+Ruby (3.3, 3.4, 4.0, 4.1). The gem has no Ruby-ABI coupling — the
+platform gems carry the engine cdylib through FFI — so a new Ruby
+needs only its CI leg.
 
 ## Publishing
 
