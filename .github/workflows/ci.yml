@@ -13,13 +13,16 @@ env:
   CORPUS_REF: v0.3.77
 
 jobs:
+  # ruby-head is the canary leg (#41): informational (continue-on-error),
+  # so the next Ruby's breakages surface before a release.
   rspec:
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest]
-        ruby: ["3.3", "3.4", "4.0", "4.1"]
+        ruby: ["3.3", "3.4", "4.0", "4.1", "ruby-head"]
     runs-on: ${{ matrix.os }}
+    continue-on-error: ${{ matrix.ruby == 'ruby-head' }}
     steps:
       - uses: actions/checkout@v7
       - uses: ruby/setup-ruby@v1
@@ -49,3 +52,32 @@ jobs:
       - name: Point INCHI_TESTS at the corpus
         run: echo "INCHI_TESTS=$PWD/.inchi-tests" >> "$GITHUB_ENV"
       - run: bundle exec rspec
+
+  # The published platform-gem smoke (#41): the RELEASED gem from RubyGems
+  # on every supported Ruby — the bundled engine cdylib loads through FFI
+  # without CHEMOMER_LIB and answers the documented C ABI. Catches an
+  # admitted Ruby whose published gem cannot load (the 4.1 wave's
+  # preview-ABI native-bundle failures).
+  published-smoke:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        ruby: ["3.3", "3.4", "4.0", "4.1"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: ${{ matrix.ruby }}
+      - name: Install the published gem in a clean GEM_HOME
+        env:
+          GEM_HOME: ${{ runner.temp }}/gemhome
+          GEM_PATH: ${{ runner.temp }}/gemhome
+        run: |
+          gem install chemomer --no-document
+          gem list --exact chemomer
+      - name: Smoke the published gem
+        env:
+          GEM_HOME: ${{ runner.temp }}/gemhome
+          GEM_PATH: ${{ runner.temp }}/gemhome
+        run: ruby .github/scripts/test_installed_gem.rb
